@@ -1,0 +1,26 @@
+# --- Java ---
+*.class
+out/
+target/
+bin/
+
+# --- C# / .NET ---
+obj/
+[Bb]in/
+*.user
+
+# --- Python ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# --- IDE ---
+.idea/
+*.iml
+.vs/
+.vscode/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
