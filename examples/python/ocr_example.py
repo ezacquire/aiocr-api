@@ -7,18 +7,24 @@ ezAcquire AI+OCR Flex — Python 範例
 """
 
 import requests
+from concurrent.futures import ThreadPoolExecutor
 
 # --- 設定（請自行代換）---------------------------------------------------------
 BASE_URL = "https://<your-domain>"          # 請替換為我方提供的實際 API 服務位址
 API_KEY = "flex_live_xxx"                    # 你的 API 金鑰
-DOCUMENT_TYPE = "invoice"                     # 文件類型：invoice / id_card / passport / receipt / ocr / mdc / APM / COD
-FILE_PATHS = ["invoice.jpg"]                  # 一或多個影像檔（多張＝逐張辨識並計費）
+DOCUMENT_TYPE = "invoice"                     # 文件類型：invoice / id_card / passport / receipt / ocr / mdc / apm / cod
+# ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)。
+#    要辨識多張 → 分多次請求（見 recognize_many）。
+IMAGE_PATH = "invoice.jpg"                     # 單張影像
+IMAGE_PATHS = ["invoice_1.jpg", "invoice_2.jpg"]   # 多張 → 逐一分次請求
 TIMEOUT_SECONDS = 300                          # 辨識可能耗時數十秒，逾時設長一點
 # -------------------------------------------------------------------------------
 
 
 def recognize(base_url, api_key, document_type, file_paths, timeout=TIMEOUT_SECONDS):
-    """呼叫 /api/ocr/process，回傳解析後的 JSON（dict）。失敗時 raise。"""
+    """呼叫 /api/ocr/process 辨識「一次請求」，回傳解析後的 JSON（dict）。失敗時 raise。
+    file_paths：一般類型放 1 張；身分證(id_card)可放 2 張(正+反，會合併成一份)。
+    超過上限（一般 1 張 / 身分證 2 張）後端會回 422。"""
     url = f"{base_url}/api/ocr/process"
 
     # 以 Authorization: Bearer 帶上 API 金鑰
@@ -48,20 +54,48 @@ def recognize(base_url, api_key, document_type, file_paths, timeout=TIMEOUT_SECO
     return resp.json()
 
 
-def main():
-    result = recognize(BASE_URL, API_KEY, DOCUMENT_TYPE, FILE_PATHS)
+def recognize_many(base_url, api_key, document_type, file_paths, timeout=TIMEOUT_SECONDS):
+    """多張影像 → 每張各送「一次」請求，並「同時併發」送出（非循序，模擬批次）。回傳 list，
+    順序對應 file_paths；單張失敗以 {'error': ...} 占位，不影響其他張。
+    註：併發數量請自行斟酌 —— 同時送太多較容易撞上 AI 供應商的每分鐘配額（429）。"""
+    def _one(path):
+        try:
+            return recognize(base_url, api_key, document_type, [path], timeout)
+        except Exception as exc:
+            return {"error": str(exc), "file": path}
+    with ThreadPoolExecutor(max_workers=max(1, len(file_paths))) as pool:
+        return list(pool.map(_one, file_paths))   # 同時併發、順序對應
 
+
+def print_result(result):
+    """印出單次請求的摘要與結果。"""
     summary = result.get("summary", {})
     metrics = result.get("metrics", {})
     print(f"成功 {summary.get('succeeded')} / 失敗 {summary.get('failed')} / 共 {summary.get('total')} 張")
     print(f"計費頁數：{metrics.get('page_count')}，扣款：NT$ {metrics.get('cost')}，餘額：NT$ {result.get('new_balance')}")
-
-    # 逐張結果請讀 results[]（每筆有 status；成功才有 extracted_data）
+    # 辨識結果請讀 results[]（每筆有 status；成功才有 extracted_data）
     for r in result.get("results", []):
         if r.get("status") == "SUCCESS":
             print(f"[{r['index']}] {r['label']} → 成功；extracted_data = {r['extracted_data']}")
         else:
             print(f"[{r['index']}] {r['label']} → 失敗（{r.get('reason')}）：{r.get('message')}")
+
+
+def main():
+    # 單張影像（開發者 API 每次一張）
+    result = recognize(BASE_URL, API_KEY, DOCUMENT_TYPE, [IMAGE_PATH])
+    print_result(result)
+
+    # 多張影像 → 同時併發送出多個請求（每次一張，非循序）。取消下面註解即可執行：
+    # for res in recognize_many(BASE_URL, API_KEY, DOCUMENT_TYPE, IMAGE_PATHS):
+    #     if "error" in res:
+    #         print("辨識失敗：", res["error"])
+    #     else:
+    #         print_result(res)
+
+    # 身分證正反面（一次 2 張，會合併成一份）：
+    # id_result = recognize(BASE_URL, API_KEY, "id_card", ["id_front.jpg", "id_back.jpg"])
+    # print_result(id_result)
 
 
 if __name__ == "__main__":

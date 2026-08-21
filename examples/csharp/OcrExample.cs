@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -16,15 +17,28 @@ public class OcrExample {
     #region Config（請自行代換）
     private const string ApiKey = "flex_live_xxx";
     private const string BaseUrl = "https://<your-domain>";   // 請替換為我方提供的實際 API 服務位址
-    private const string DocumentType = "invoice";   // invoice / id_card / passport / receipt / ocr / mdc / APM / COD
-    private static readonly string[] FilePaths = { "invoice.jpg" };   // 一或多個影像檔
+    private const string DocumentType = "invoice";   // invoice / id_card / passport / receipt / ocr / mdc / apm / cod
+    // ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)。
+    //    要辨識多張 → 分多次請求（見 RecognizeManyAsync）。
+    private const string ImagePath = "invoice.jpg";                       // 單張影像
+    private static readonly string[] ImagePaths = { "invoice_1.jpg", "invoice_2.jpg" };   // 多張 → 逐一分次請求
     #endregion
 
     #region Public Methods
     public static async Task Main() {
         try {
-            JsonElement result = await RecognizeAsync(BaseUrl, ApiKey, DocumentType, FilePaths);
+            // 單張影像（開發者 API 每次一張）
+            JsonElement result = await RecognizeAsync(BaseUrl, ApiKey, DocumentType, new[] { ImagePath });
             PrintResult(result);
+
+            // 多張影像 → 分多次請求（每次一張）。取消下面註解即可執行：
+            // foreach (JsonElement res in await RecognizeManyAsync(BaseUrl, ApiKey, DocumentType, ImagePaths)) {
+            //     PrintResult(res);
+            // }
+
+            // 身分證正反面（一次 2 張，會合併成一份）：
+            // JsonElement idResult = await RecognizeAsync(BaseUrl, ApiKey, "id_card", new[] { "id_front.jpg", "id_back.jpg" });
+            // PrintResult(idResult);
         }
         catch (Exception ex) {
             Console.WriteLine($"錯誤：{ex.Message}");
@@ -33,7 +47,7 @@ public class OcrExample {
     #endregion
 
     #region Private Methods
-    // 印出摘要與逐張結果（results[]）。
+    // 印出單次請求的摘要與結果（results[]）。
     private static void PrintResult(JsonElement result) {
         JsonElement summary = result.GetProperty("summary");
         JsonElement metrics = result.GetProperty("metrics");
@@ -54,7 +68,16 @@ public class OcrExample {
         }
     }
 
-    // 呼叫 /api/ocr/process，回傳解析後的 JSON。失敗時 throw。
+    // 多張影像 → 每張各送「一次」請求，且「同時併發」送出（非循序，模擬批次）。順序對應 filePaths。
+    // 註：併發數量請自行斟酌 —— 同時送太多較容易撞上 AI 供應商的每分鐘配額（429）。
+    private static async Task<List<JsonElement>> RecognizeManyAsync(string baseUrl, string apiKey, string documentType, string[] filePaths) {
+        IEnumerable<Task<JsonElement>> tasks = filePaths.Select(path => RecognizeAsync(baseUrl, apiKey, documentType, new[] { path }));
+        JsonElement[] results = await Task.WhenAll(tasks);   // 同時併發、等全部完成
+        return new List<JsonElement>(results);
+    }
+
+    // 呼叫 /api/ocr/process 辨識「一次請求」，回傳解析後的 JSON。失敗時 throw。
+    // filePaths：一般類型放 1 張；身分證(id_card)可放 2 張(正+反，會合併成一份)。超過上限後端回 422。
     private static async Task<JsonElement> RecognizeAsync(string baseUrl, string apiKey, string documentType, string[] filePaths) {
         using HttpClient client = new HttpClient { Timeout = TimeSpan.FromSeconds(300) };
         // 以 Authorization: Bearer 帶上 API 金鑰

@@ -8,7 +8,7 @@
 
 - 服務以 **RESTful API** 提供文件影像辨識（發票、身分證、護照、收據、全文辨識…）。
 - 你只需要一把 **API 金鑰**（`flex_live_` 前綴），即可從自己的程式（Python / C# / Java / 任何 HTTP client）呼叫。
-- 每次成功辨識會依頁數從你帳戶餘額扣款（見 [§7 計費](#7-計費)）。
+- 每次成功辨識會依張數從你帳戶餘額扣款（見 [§7 計費](#7-計費)）。
 
 ---
 
@@ -33,13 +33,15 @@
 
 ## 4. 驗證方式
 
-每個 API 請求都必須在 HTTP 標頭帶上你的 API 金鑰：
+每個請求都必須在 HTTP 標頭帶上你的 API 金鑰：
 
 ```
 Authorization: Bearer flex_live_xxx
 ```
 
-（`Bearer` 與金鑰之間要有一個空格。）未帶或帶錯金鑰 → 回 **401**。
+（`Bearer` 與金鑰之間要有一個空格。）帶了**無效 / 格式錯誤**的金鑰 → 回 **401**。
+
+> 每次成功辨識會從你 API 金鑰所屬帳號的餘額計費（見 [§7](#7-計費)）。請妥善保管金鑰、勿外流。
 
 ---
 
@@ -52,9 +54,10 @@ Authorization: Bearer flex_live_xxx
 | 表單欄位 | `document_type`（字串，必填）、`files`（一或多個檔案；欄位名固定為 `files`） |
 
 - **`document_type`**：文件類型代碼，須為系統已定義的類型（見 [§6](#6-document_type-文件類型)）。
-- **`files`**：要辨識的影像檔。可帶多個（欄位名都用 `files`）：
-  - 一般類型：**每張影像各自辨識、各自計費**，回傳 `results[]` 逐張結果。
-  - `id_card`（身分證）：多檔會**合併成一份**辨識（適合正反面一起上傳）。
+- **`files`**：要辨識的影像檔（欄位名固定為 `files`）。⚠️ **開發者 API 每次請求辨識「一份文件」**：
+  - **一般類型**：一份文件 = **1 張影像**。要辨識多份 → **分多次請求**（見 [§10](#10-快速開始curl)）。
+  - **`id_card`（身分證）例外**：一份可帶 **2 張**（正面 + 背面），會**合併成一份**辨識；只傳單面也可以。
+  - 超過上限（一般類型 1 張 / 身分證 2 張）→ 回 **422**，`detail` 會提示「多張請分次請求」。
 
 ---
 
@@ -70,8 +73,8 @@ Authorization: Bearer flex_live_xxx
 | `receipt` | 收據 |
 | `ocr` | 全文辨識 |
 | `mdc` | 診斷證明書 |
-| `APM` | 驗屍證明書 |
-| `COD` | 死亡證明書 |
+| `apm` | 驗屍證明書 |
+| `cod` | 死亡證明書 |
 
 > 最新、完整的類型清單可打**公開端點**（免金鑰）取得：
 > ```
@@ -82,81 +85,90 @@ Authorization: Bearer flex_live_xxx
 
 ## 7. 計費
 
-- 依**頁數**計費：目前 **NT$ 2 / 頁**（單價未來可能調整，以實際扣款為準）。
-- 影像檔一律視為 **1 頁**；多張影像＝多頁，逐張計費。
+- 依**張數**計費：目前 **NT$ 2 / 張影像**（單價未來可能調整，以實際扣款為準）。
+- **每張影像算 1 張**：一般類型每次請求 1 張 = NT$ 2；`id_card`（身分證）正反 2 張 = NT$ 4（只傳單面則算 1 張）。
 - 費用從**你 API 金鑰所屬帳號的餘額**扣除；餘額不足回 **402**（不會辨識、不扣款）。
-- 只有**成功**的辨識才扣款；失敗（如非文件被字數守門擋下）不扣款。
+- 只有**成功**的辨識才扣款；辨識失敗不扣款。
 
 ---
 
 ## 8. 回應格式
 
-### 成功（HTTP 200）
+API 回應分為兩種情況：
+- **成功回應（HTTP 200）**：請求成功完成，回傳辨識結果與本次計費資訊。
+- **失敗回應**：請求或辨識過程發生問題，依錯誤類型回傳對應的 HTTP Status Code。
 
-至少一張成功即回 200。範例：
+### 8.1 成功回應（HTTP 200）
+
+當請求成功處理時回傳 `HTTP 200`。因每次請求只辨識一份文件（`id_card` 正反面合併為一份），`results[]` 通常只有 **1 筆**。範例：
 
 ```jsonc
 {
   "success": true,
-  "guest": false,
   "document_type": "invoice",
   "results": [
     {
       "index": 0,
-      "label": "invoice_a.jpg",
+      "label": "invoice.jpg",
       "status": "SUCCESS",
       "extracted_data": { "vendor_name": "…", "total_amount": "…", "items": [ /* … */ ] }
-    },
-    {
-      "index": 1,
-      "label": "bad.jpg",
-      "status": "FAILED",
-      "reason": "char_check",
-      "message": "此影像可能不是文件，已略過辨識。"
     }
   ],
-  "summary": { "total": 2, "succeeded": 1, "failed": 1 },
+  "summary": { "total": 1, "succeeded": 1, "failed": 0 },
   "metrics": { "page_count": 1, "cost": 2.0 },
   "new_balance": 5535.5
 }
 ```
 
-**重點欄位：**
-- `results[]`：逐張結果（**辨識結果以此為準**）。每筆的 `status`（`SUCCESS` / `FAILED`）決定是否有 `extracted_data`；成功筆的 `extracted_data` 即該張的辨識內容，失敗筆帶 `reason` / `message`。
-- `summary`：`total` / `succeeded` / `failed` 張數統計。
-- `metrics.page_count`：本次計費頁數；`metrics.cost`：本次扣款金額。
-- `new_balance`：扣款後帳戶餘額。
+#### 重要欄位
 
-### 失敗
+| 類別 | 欄位 | 說明 |
+| :--- | :--- | :--- |
+| 辨識結果 | `results[]` | **實際辨識結果，請以此欄位為準。** 每筆代表一份辨識結果。 |
+| 辨識結果 | `results[].status` | `SUCCESS` 辨識成功；`FAILED` 辨識失敗。 |
+| 辨識結果 | `results[].extracted_data` | 僅 `status = SUCCESS` 時提供，內容即該份文件的辨識結果。 |
+| 辨識結果 | `results[].reason` / `message` | 僅 `status = FAILED` 時提供，說明該份文件的失敗原因。 |
+| 處理統計 | `summary` | 整體統計（`total` / `succeeded` / `failed`）。開發者 API 每次請求辨識一份文件，成功回應時通常為 `1 / 1 / 0`。 |
+| 計費資訊 | `metrics.page_count` | 本次實際計費的張數。 |
+| 計費資訊 | `metrics.cost` | 本次請求的扣款金額。 |
+| 計費資訊 | `new_balance` | 扣款完成後的帳戶餘額。 |
+
+> **注意：** `summary` 僅為整體統計；每份文件的辨識結果請以 `results[]` 為準。
+
+### 8.2 失敗回應
+
+當請求無法正常完成時，依錯誤類型回傳對應的 HTTP Status Code：
 
 | HTTP | 意義 | 說明 |
 | :---: | :--- | :--- |
-| 400 | 參數錯誤 | 未定義的 `document_type` 等 |
-| 401 | 驗證失敗 | 金鑰缺失/無效/格式錯 |
-| 402 | 餘額不足 | 不會辨識、不扣款 |
-| 422 | 全部失敗 | 批次內每張都失敗（`detail` 說明各張原因） |
-| 429 | 過於頻繁 | 觸發限流；回應含 `Retry-After`（秒），請等待後重試 |
-| 503 | 供應商忙碌 | AI 服務暫時忙碌，請稍後重試 |
+| `400` | 參數錯誤 | 請求參數不符規範，例如使用未定義的 `document_type`。 |
+| `401` | 驗證失敗 | API 金鑰無效或格式錯誤。 |
+| `402` | 餘額不足 | 帳戶餘額不足，本次不辨識、也不扣款。 |
+| `422` | 無法處理 | 例如：上傳張數超過該類型上限（多張請分次，見 [§5](#5-端點辨識文件)）；或該次所有文件皆辨識失敗。`detail` 會說明原因。 |
+| `429` | AI 服務繁忙 / 配額限制 | AI 服務供應商暫時繁忙或達配額（**非我方對你的呼叫頻率限制**）；回應含 `Retry-After`（秒），等待後重試。 |
+| `503` | 服務暫時無法使用 | AI 服務供應商暫時忙碌，請稍後再試。 |
 
-失敗回應的內容為：`{ "detail": "…錯誤訊息…" }`。
+失敗回應內容為：
 
-> **429 重試建議**：讀取回應標頭 `Retry-After`（秒），等待該秒數後再重試，並建議加上指數退避（exponential backoff）。
+```json
+{ "detail": "…錯誤訊息…" }
+```
 
 ---
 
 ## 9. 限制與注意事項
 
-- **PDF 目前一律擋**：初版僅支援影像（JPG / PNG / TIFF / BMP 等）；上傳 PDF 會被擋（連偽造 content-type 也擋）。PDF 逐頁辨識為未來功能。
-- **單次張數上限**：每個請求可上傳的影像張數有上限，超過會被擋（不處理）。
-- **字數守門**：辨識前會先偵測影像是否為「有文字的文件」，字數過少（疑似非文件）會被擋下該張並回失敗（**不扣款**）。
+- **PDF 目前一律擋**：初版僅支援影像（JPG / PNG / TIFF / BMP 等）；上傳 PDF 會被擋。PDF 逐頁辨識為未來功能。
+- **開發者 API 每次一張**：每個請求只辨識 **1 張**影像；`id_card`（身分證）可 **2 張**（正反面）。超過即回 **422**，多張請**分次請求**（見 [§10](#10-快速開始curl) 的迴圈寫法）。
+- **請上傳清晰、完整的文件影像**：非文件或模糊的影像可能辨識失敗（回 `FAILED`，**不扣款**）。
 - **辨識逾時**：單次辨識可能需數秒到數十秒（複雜類型如診斷證明書更久），請將 client 逾時設得足夠長（建議 ≥ 300 秒）。
-- **限流**：短時間內連續呼叫可能回 429（見上）。
+- **呼叫頻率**：本 API 無我方連線頻率限制；唯 AI 服務供應商繁忙 / 達配額時可能回 429（見 [§8.2](#82-失敗回應)），請依 `Retry-After` 重試。
 
 ---
 
 ## 10. 快速開始（curl）
 
-### 單張影像
+### 單張影像（一般類型）
 
 ```bash
 curl -X POST {BASE_URL}/api/ocr/process \
@@ -171,27 +183,33 @@ Windows PowerShell：
 curl.exe -X POST {BASE_URL}/api/ocr/process -H "Authorization: Bearer flex_live_xxx" -F "document_type=invoice" -F "files=@C:\path\to\invoice.jpg"
 ```
 
-### 多張影像
+### 身分證（正反面，一次 2 張）
 
-每個檔案都用一個獨立的 `-F "files=@..."`（欄位名都是 `files`）：
+`id_card` 可一次帶 **2 張**（正 + 反），會**合併成一份**辨識（只傳單面也可以）：
 
 ```bash
 curl -X POST {BASE_URL}/api/ocr/process \
   -H "Authorization: Bearer flex_live_xxx" \
-  -F "document_type=invoice" \
-  -F "files=@/path/to/invoice_1.jpg" \
-  -F "files=@/path/to/invoice_2.jpg" \
-  -F "files=@/path/to/invoice_3.jpg"
+  -F "document_type=id_card" \
+  -F "files=@/path/to/id_front.jpg" \
+  -F "files=@/path/to/id_back.jpg"
 ```
 
-Windows PowerShell：
+### 多張影像 → 分多次請求（每次一張）
+
+開發者 API **每次請求只辨識一張**影像。要辨識多張，請對每張各送**一次請求**（一次塞多張的非 `id_card` 類型會被擋 **422**）：
 
 ```bash
-curl.exe -X POST {BASE_URL}/api/ocr/process -H "Authorization: Bearer flex_live_xxx" -F "document_type=invoice" -F "files=@C:\path\to\invoice_1.jpg" -F "files=@C:\path\to\invoice_2.jpg" -F "files=@C:\path\to\invoice_3.jpg"
+# bash：逐張各送一次請求
+for f in invoice_1.jpg invoice_2.jpg invoice_3.jpg; do
+  curl -X POST {BASE_URL}/api/ocr/process \
+    -H "Authorization: Bearer flex_live_xxx" \
+    -F "document_type=invoice" \
+    -F "files=@/path/to/$f"
+done
 ```
 
-> 多張影像會**逐張各自辨識、各自計費**，回應的 `results[]` 會有對應筆數（上例為 3 筆，每張一筆）。
-> 例外：`id_card`（身分證）多檔會**合併成一份**辨識（正反面一起上傳）。
+> 程式化的「多張分次」寫法，請見 [§11](#11-各語言範例) 各語言範例中的 `recognize_many`（**同時併發**送出多個單張請求，模擬批次）。
 
 ---
 
