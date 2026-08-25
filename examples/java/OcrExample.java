@@ -24,7 +24,7 @@ import java.util.concurrent.Future;
 public class OcrExample {
 
     // --- 設定（請自行代換）---
-    static final String BASE_URL = "https://<your-domain>";  // 請替換為我方提供的實際 API 服務位址
+    static final String BASE_URL = "https://aiocr.io";  // 請替換為我方提供的實際 API 服務位址
     static final String API_KEY = "flex_live_xxx";
     static final String DOCUMENT_TYPE = "invoice";           // invoice / id_card / passport / receipt / ocr / mdc / apm / cod
     // ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)。

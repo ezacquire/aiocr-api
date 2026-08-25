@@ -16,7 +16,7 @@ namespace EzAcquire.Examples;
 public class OcrExample {
     #region Config（請自行代換）
     private const string ApiKey = "flex_live_xxx";
-    private const string BaseUrl = "https://<your-domain>";   // 請替換為我方提供的實際 API 服務位址
+    private const string BaseUrl = "https://aiocr.io";   // 請替換為我方提供的實際 API 服務位址
     private const string DocumentType = "invoice";   // invoice / id_card / passport / receipt / ocr / mdc / apm / cod
     // ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)。
     //    要辨識多張 → 分多次請求（見 RecognizeManyAsync）。

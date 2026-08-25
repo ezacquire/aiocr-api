@@ -27,7 +27,7 @@
 
 ## 3. API 服務位址（Base URL）
 
-所有 API 請求都送往我們提供的服務位址。本文件與範例以 `{BASE_URL}` 表示，請替換為**我方提供給你的實際 API 服務位址**（例如 `https://<your-domain>`）。
+所有 API 請求都送往我方 API 服務位址 `https://aiocr.io`。以下文件與範例皆以此為基底位址。
 
 ---
 
@@ -49,7 +49,7 @@ Authorization: Bearer flex_live_xxx
 
 | 項目 | 內容 |
 | :--- | :--- |
-| 方法 / URL | `POST {BASE_URL}/api/ocr/process` |
+| 方法 / URL | `POST https://aiocr.io/api/ocr/process` |
 | 內容型別 | `multipart/form-data` |
 | 表單欄位 | `document_type`（字串，必填）、`files`（一或多個檔案；欄位名固定為 `files`） |
 
@@ -78,7 +78,7 @@ Authorization: Bearer flex_live_xxx
 
 > 最新、完整的類型清單可打**公開端點**（免金鑰）取得：
 > ```
-> GET {BASE_URL}/api/schemas
+> GET https://aiocr.io/api/schemas
 > ```
 
 ---
@@ -171,7 +171,7 @@ API 回應分為兩種情況：
 ### 單張影像（一般類型）
 
 ```bash
-curl -X POST {BASE_URL}/api/ocr/process \
+curl -X POST https://aiocr.io/api/ocr/process \
   -H "Authorization: Bearer flex_live_xxx" \
   -F "document_type=invoice" \
   -F "files=@/path/to/invoice.jpg"
@@ -180,7 +180,7 @@ curl -X POST {BASE_URL}/api/ocr/process \
 Windows PowerShell：
 
 ```bash
-curl.exe -X POST {BASE_URL}/api/ocr/process -H "Authorization: Bearer flex_live_xxx" -F "document_type=invoice" -F "files=@C:\path\to\invoice.jpg"
+curl.exe -X POST https://aiocr.io/api/ocr/process -H "Authorization: Bearer flex_live_xxx" -F "document_type=invoice" -F "files=@C:\path\to\invoice.jpg"
 ```
 
 ### 身分證（正反面，一次 2 張）
@@ -188,7 +188,7 @@ curl.exe -X POST {BASE_URL}/api/ocr/process -H "Authorization: Bearer flex_live_
 `id_card` 可一次帶 **2 張**（正 + 反），會**合併成一份**辨識（只傳單面也可以）：
 
 ```bash
-curl -X POST {BASE_URL}/api/ocr/process \
+curl -X POST https://aiocr.io/api/ocr/process \
   -H "Authorization: Bearer flex_live_xxx" \
   -F "document_type=id_card" \
   -F "files=@/path/to/id_front.jpg" \
@@ -202,7 +202,7 @@ curl -X POST {BASE_URL}/api/ocr/process \
 ```bash
 # bash：逐張各送一次請求
 for f in invoice_1.jpg invoice_2.jpg invoice_3.jpg; do
-  curl -X POST {BASE_URL}/api/ocr/process \
+  curl -X POST https://aiocr.io/api/ocr/process \
     -H "Authorization: Bearer flex_live_xxx" \
     -F "document_type=invoice" \
     -F "files=@/path/to/$f"

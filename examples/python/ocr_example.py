@@ -10,7 +10,7 @@ import requests
 from concurrent.futures import ThreadPoolExecutor
 
 # --- 設定（請自行代換）---------------------------------------------------------
-BASE_URL = "https://<your-domain>"          # 請替換為我方提供的實際 API 服務位址
+BASE_URL = "https://aiocr.io"          # 請替換為我方提供的實際 API 服務位址
 API_KEY = "flex_live_xxx"                    # 你的 API 金鑰
 DOCUMENT_TYPE = "invoice"                     # 文件類型：invoice / id_card / passport / receipt / ocr / mdc / apm / cod
 # ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)。
