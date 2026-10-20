@@ -51,8 +51,10 @@ public class OcrExample {
     private static void PrintResult(JsonElement result) {
         JsonElement summary = result.GetProperty("summary");
         JsonElement metrics = result.GetProperty("metrics");
-        Console.WriteLine($"成功 {summary.GetProperty("succeeded")} / 失敗 {summary.GetProperty("failed")} / 共 {summary.GetProperty("total")} 張");
-        Console.WriteLine($"計費頁數：{metrics.GetProperty("page_count")}，扣款：NT$ {metrics.GetProperty("cost")}");
+        Console.WriteLine($"成功 {summary.GetProperty("succeeded")} / 失敗 {summary.GetProperty("failed")} / 共 {summary.GetProperty("total")} 份");
+        // metrics.cost / new_balance 單位為「次」（每成功一份文件扣 1 次）；page_count 僅供參考。
+        string remaining = result.TryGetProperty("new_balance", out JsonElement balance) ? balance.ToString() : "—";
+        Console.WriteLine($"本次扣除：{metrics.GetProperty("cost")} 次，剩餘次數：{remaining} 次（處理頁數：{metrics.GetProperty("page_count")}）");
 
         foreach (JsonElement r in result.GetProperty("results").EnumerateArray()) {
             string status = r.GetProperty("status").GetString() ?? "";

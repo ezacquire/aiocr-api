@@ -71,8 +71,9 @@ def print_result(result):
     """印出單次請求的摘要與結果。"""
     summary = result.get("summary", {})
     metrics = result.get("metrics", {})
-    print(f"成功 {summary.get('succeeded')} / 失敗 {summary.get('failed')} / 共 {summary.get('total')} 張")
-    print(f"計費頁數：{metrics.get('page_count')}，扣款：NT$ {metrics.get('cost')}，餘額：NT$ {result.get('new_balance')}")
+    print(f"成功 {summary.get('succeeded')} / 失敗 {summary.get('failed')} / 共 {summary.get('total')} 份")
+    # metrics.cost / new_balance 單位為「次」（每成功一份文件扣 1 次）；page_count 僅供參考。
+    print(f"本次扣除：{metrics.get('cost')} 次，剩餘次數：{result.get('new_balance')} 次（處理頁數：{metrics.get('page_count')}）")
     # 辨識結果請讀 results[]（每筆有 status；成功才有 extracted_data）
     for r in result.get("results", []):
         if r.get("status") == "SUCCESS":
