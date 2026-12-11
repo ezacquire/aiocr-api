@@ -12,8 +12,9 @@ from concurrent.futures import ThreadPoolExecutor
 # --- 設定（請自行代換）---------------------------------------------------------
 BASE_URL = "https://aiocr.io"
 API_KEY = "flex_live_xxx"                    # 你的 API 金鑰
-DOCUMENT_TYPE = "invoice"                     # 文件類型：invoice / id_card / passport / receipt / ocr / mdc / apm / cod
-# ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)。
+DOCUMENT_TYPE = "invoice"                     # 文件類型：invoice / id_card / passport / receipt / ocr / mdc / apm / cod / official_doc
+# ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)；
+#    公文(official_doc)可一次最多 10 張影像(依頁序)或 1 個 PDF(只辨識前 10 頁)，兩者不可混合。
 #    要辨識多張 → 分多次請求（見 recognize_many）。
 IMAGE_PATH = "invoice.jpg"                     # 單張影像
 IMAGE_PATHS = ["invoice_1.jpg", "invoice_2.jpg"]   # 多張 → 逐一分次請求
@@ -23,8 +24,9 @@ TIMEOUT_SECONDS = 300                          # 辨識可能耗時數十秒，�
 
 def recognize(base_url, api_key, document_type, file_paths, timeout=TIMEOUT_SECONDS):
     """呼叫 /api/ocr/process 辨識「一次請求」，回傳解析後的 JSON（dict）。失敗時 raise。
-    file_paths：一般類型放 1 張；身分證(id_card)可放 2 張(正+反，會合併成一份)。
-    超過上限（一般 1 張 / 身分證 2 張）後端會回 422。"""
+    file_paths：一般類型放 1 張；身分證(id_card)可放 2 張(正+反，會合併成一份)；
+    公文(official_doc)可放最多 10 張影像(依頁序)或 1 個 PDF(會合併成一份)。
+    超過上限（一般 1 張 / 身分證 2 張 / 公文 10 張）後端會回 422。"""
     url = f"{base_url}/api/ocr/process"
 
     # 以 Authorization: Bearer 帶上 API 金鑰
@@ -74,6 +76,9 @@ def print_result(result):
     print(f"成功 {summary.get('succeeded')} / 失敗 {summary.get('failed')} / 共 {summary.get('total')} 份")
     # metrics.cost / new_balance 單位為「次」（每成功一份文件扣 1 次）；page_count 僅供參考。
     print(f"本次扣除：{metrics.get('cost')} 次，剩餘次數：{result.get('new_balance')} 次（處理頁數：{metrics.get('page_count')}）")
+    # notice 為選填提示，例如公文 PDF 超過 10 頁時只辨識前 10 頁。
+    if result.get("notice"):
+        print(f"提示：{result['notice']}")
     # 辨識結果請讀 results[]（每筆有 status；成功才有 extracted_data）
     for r in result.get("results", []):
         if r.get("status") == "SUCCESS":
@@ -97,6 +102,14 @@ def main():
     # 身分證正反面（一次 2 張，會合併成一份）：
     # id_result = recognize(BASE_URL, API_KEY, "id_card", ["id_front.jpg", "id_back.jpg"])
     # print_result(id_result)
+
+    # 公文多張影像（一次最多 10 張，請依頁序，會合併成一份）：
+    # doc_result = recognize(BASE_URL, API_KEY, "official_doc", ["page_1.jpg", "page_2.jpg", "page_3.jpg"])
+    # print_result(doc_result)
+
+    # 公文 PDF（一次 1 個，只辨識前 10 頁；超過時 notice 會提示）：
+    # pdf_result = recognize(BASE_URL, API_KEY, "official_doc", ["official_doc.pdf"])
+    # print_result(pdf_result)
 
 
 if __name__ == "__main__":

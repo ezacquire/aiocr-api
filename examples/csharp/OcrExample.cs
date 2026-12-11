@@ -17,8 +17,9 @@ public class OcrExample {
     #region Config（請自行代換）
     private const string ApiKey = "flex_live_xxx";
     private const string BaseUrl = "https://aiocr.io";
-    private const string DocumentType = "invoice";   // invoice / id_card / passport / receipt / ocr / mdc / apm / cod
-    // ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)。
+    private const string DocumentType = "invoice";   // invoice / id_card / passport / receipt / ocr / mdc / apm / cod / official_doc
+    // ⚠️ 開發者 API 每次請求只辨識「一張」影像；身分證(id_card)可一次兩張(正+反)；
+    //    公文(official_doc)可一次最多 10 張影像(依頁序)或 1 個 PDF(只辨識前 10 頁)，兩者不可混合。
     //    要辨識多張 → 分多次請求（見 RecognizeManyAsync）。
     private const string ImagePath = "invoice.jpg";                       // 單張影像
     private static readonly string[] ImagePaths = { "invoice_1.jpg", "invoice_2.jpg" };   // 多張 → 逐一分次請求
@@ -39,6 +40,14 @@ public class OcrExample {
             // 身分證正反面（一次 2 張，會合併成一份）：
             // JsonElement idResult = await RecognizeAsync(BaseUrl, ApiKey, "id_card", new[] { "id_front.jpg", "id_back.jpg" });
             // PrintResult(idResult);
+
+            // 公文多張影像（一次最多 10 張，請依頁序，會合併成一份）：
+            // JsonElement docResult = await RecognizeAsync(BaseUrl, ApiKey, "official_doc", new[] { "page_1.jpg", "page_2.jpg", "page_3.jpg" });
+            // PrintResult(docResult);
+
+            // 公文 PDF（一次 1 個，只辨識前 10 頁；超過時 notice 會提示）：
+            // JsonElement pdfResult = await RecognizeAsync(BaseUrl, ApiKey, "official_doc", new[] { "official_doc.pdf" });
+            // PrintResult(pdfResult);
         }
         catch (Exception ex) {
             Console.WriteLine($"錯誤：{ex.Message}");
@@ -55,6 +64,10 @@ public class OcrExample {
         // metrics.cost / new_balance 單位為「次」（每成功一份文件扣 1 次）；page_count 僅供參考。
         string remaining = result.TryGetProperty("new_balance", out JsonElement balance) ? balance.ToString() : "—";
         Console.WriteLine($"本次扣除：{metrics.GetProperty("cost")} 次，剩餘次數：{remaining} 次（處理頁數：{metrics.GetProperty("page_count")}）");
+        // notice 為選填提示，例如公文 PDF 超過 10 頁時只辨識前 10 頁。
+        if (result.TryGetProperty("notice", out JsonElement notice) && (notice.ValueKind == JsonValueKind.String)) {
+            Console.WriteLine($"提示：{notice.GetString()}");
+        }
 
         foreach (JsonElement r in result.GetProperty("results").EnumerateArray()) {
             string status = r.GetProperty("status").GetString() ?? "";
@@ -79,7 +92,8 @@ public class OcrExample {
     }
 
     // 呼叫 /api/ocr/process 辨識「一次請求」，回傳解析後的 JSON。失敗時 throw。
-    // filePaths：一般類型放 1 張；身分證(id_card)可放 2 張(正+反，會合併成一份)。超過上限後端回 422。
+    // filePaths：一般類型放 1 張；身分證(id_card)可放 2 張(正+反，會合併成一份)；
+    // 公文(official_doc)可放最多 10 張影像(依頁序)或 1 個 PDF(會合併成一份)。超過上限後端回 422。
     private static async Task<JsonElement> RecognizeAsync(string baseUrl, string apiKey, string documentType, string[] filePaths) {
         using HttpClient client = new HttpClient { Timeout = TimeSpan.FromSeconds(300) };
         // 以 Authorization: Bearer 帶上 API 金鑰
