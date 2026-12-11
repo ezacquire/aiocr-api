@@ -6,7 +6,7 @@
 
 ## 1. 概觀
 
-- 服務以 **RESTful API** 提供文件影像辨識（發票、身分證、護照、收據、公文、全文辨識…）。
+- 服務以 **RESTful API** 提供文件影像辨識（發票、身分證、護照、醫療收據、公文、全文辨識…）。
 - 你只需要一把 **API 金鑰**（`flex_live_` 前綴），即可從自己的程式（Python / C# / Java / 任何 HTTP client）呼叫。
 - 每成功辨識**一份文件**，會從你帳戶的**剩餘次數**扣除 **1 次**（見 [§7 計費](#7-計費)）。
 
@@ -71,10 +71,10 @@ Authorization: Bearer flex_live_xxx
 | `invoice` | 發票 |
 | `id_card` | 身分證（多檔合併） |
 | `passport` | 護照 |
-| `receipt` | 收據 |
+| `receipt` | 醫療收據 |
 | `ocr` | 全文辨識 |
 | `mdc` | 診斷證明書 |
-| `apm` | 驗屍證明書 |
+| `apm` | 相驗屍體證明書 |
 | `cod` | 死亡證明書 |
 | `official_doc` | 公文（多頁合併，支援 PDF） |
 
