@@ -6,7 +6,7 @@
 
 ## 1. 概觀
 
-- 服務以 **RESTful API** 提供文件影像辨識（發票、身分證、護照、收據、全文辨識…）。
+- 服務以 **RESTful API** 提供文件影像辨識（發票、身分證、護照、收據、公文、全文辨識…）。
 - 你只需要一把 **API 金鑰**（`flex_live_` 前綴），即可從自己的程式（Python / C# / Java / 任何 HTTP client）呼叫。
 - 每成功辨識**一份文件**，會從你帳戶的**剩餘次數**扣除 **1 次**（見 [§7 計費](#7-計費)）。
 
@@ -57,7 +57,8 @@ Authorization: Bearer flex_live_xxx
 - **`files`**：要辨識的影像檔（欄位名固定為 `files`）。⚠️ **開發者 API 每次請求辨識「一份文件」**：
   - **一般類型**：一份文件 = **1 張影像**。要辨識多份 → **分多次請求**（見 [§10](#10-快速開始curl)）。
   - **`id_card`（身分證）例外**：一份可帶 **2 張**（正面 + 背面），會**合併成一份**辨識；只傳單面也可以。
-  - 超過上限（一般類型 1 張 / 身分證 2 張）→ 回 **422**，`detail` 會提示「多張請分次請求」。
+  - **`official_doc`（公文）例外**：一份公文可上傳**最多 10 張影像**（請依頁序上傳），**或 1 個 PDF 檔**（只辨識前 10 頁；超過的部分不辨識，回應會附提示，見 [§8.1](#81-成功回應http-200)），會**合併成一份**辨識。影像與 PDF 不可混合上傳，一次也只能上傳 1 個 PDF，否則回 **422**。
+  - 超過上限（一般類型 1 張 / 身分證 2 張 / 公文 10 張）→ 回 **422**，`detail` 會提示「多張請分次請求」。
 
 ---
 
@@ -75,6 +76,7 @@ Authorization: Bearer flex_live_xxx
 | `mdc` | 診斷證明書 |
 | `apm` | 驗屍證明書 |
 | `cod` | 死亡證明書 |
+| `official_doc` | 公文（多頁合併，支援 PDF） |
 
 > 最新、完整的類型清單可打**公開端點**（免金鑰）取得：
 > ```
@@ -86,7 +88,7 @@ Authorization: Bearer flex_live_xxx
 ## 7. 計費
 
 - 依**次數**計費：每成功辨識**一份文件**扣 **1 次**。
-- **一份文件 = 1 次**：一般類型每次請求 1 張影像 = 1 次；`id_card`（身分證）正反面 2 張**合併為一份 = 1 次**（只傳單面也是 1 次）。
+- **一份文件 = 1 次**：一般類型每次請求 1 張影像 = 1 次；`id_card`（身分證）正反面 2 張**合併為一份 = 1 次**（只傳單面也是 1 次）；`official_doc`（公文）不論上傳幾張影像或 PDF 有幾頁，**一份公文 = 1 次**。
 - 次數從**你 API 金鑰所屬帳號的剩餘次數**扣除；剩餘次數不足回 **402**（不會辨識、不扣除）。
 - 只有**成功**的辨識才扣除次數；辨識失敗不扣除。
 - 儲值次數請洽我方服務人員。
@@ -134,7 +136,9 @@ API 回應分為兩種情況：
 | 處理統計 | `summary` | 整體統計（`total` / `succeeded` / `failed`）。開發者 API 每次請求辨識一份文件，成功回應時通常為 `1 / 1 / 0`。 |
 | 計費資訊 | `metrics.cost` | 本次扣除的**次數**（成功辨識一份文件為 `1`）。 |
 | 計費資訊 | `new_balance` | 扣除後帳戶的**剩餘次數**。 |
-| 參考資訊 | `metrics.page_count` | 本次實際處理的影像頁數，**僅供參考，計費以 `metrics.cost` 為準**（例如身分證正反面 `page_count` 為 `2`，`cost` 為 `1`）。 |
+| 參考資訊 | `metrics.page_count` | 本次實際處理的影像頁數，**僅供參考，計費以 `metrics.cost` 為準**（例如身分證正反面 `page_count` 為 `2`，`cost` 為 `1`；公文多張影像為影像張數，PDF 為實際辨識的頁數，最多 `10`）。 |
+| 提示資訊 | `notice` | 選填，需要提醒時才會出現。例如公文 PDF 超過 10 頁：「PDF 超過 10 頁上限（偵測約 N 頁），僅辨識前 10 頁。」 |
+| 提示資訊 | `truncated_to_first` | 選填，出現 `notice` 時為 `true`，表示本次只辨識了部分內容。 |
 
 > 欄位名稱沿用既有命名以維持相容；`cost`、`new_balance` 自 2026-10-20 起的單位為「次」，**不是金額**。
 
@@ -149,7 +153,7 @@ API 回應分為兩種情況：
 | `400` | 參數錯誤 | 請求參數不符規範，例如使用未定義的 `document_type`。 |
 | `401` | 驗證失敗 | API 金鑰無效或格式錯誤。 |
 | `402` | 剩餘次數不足 | 帳戶剩餘次數不足，本次不辨識、也不扣除次數。 |
-| `422` | 無法處理 | 例如：上傳張數超過該類型上限（多張請分次，見 [§5](#5-端點辨識文件)）；或該次所有文件皆辨識失敗。`detail` 會說明原因。 |
+| `422` | 無法處理 | 例如：上傳張數超過該類型上限（多張請分次，見 [§5](#5-端點辨識文件)）；公文的 PDF 與影像混合上傳、上傳多個 PDF、PDF 無法讀取（可能已加密或檔案損毀）、內容可能不是公文或影像不清晰；或該次所有文件皆辨識失敗。`detail` 會說明原因。 |
 | `429` | AI 服務繁忙 / 配額限制 | AI 服務供應商暫時繁忙或達配額（**非我方對你的呼叫頻率限制**）；回應含 `Retry-After`（秒），等待後重試。 |
 | `503` | 服務暫時無法使用 | AI 服務供應商暫時忙碌，請稍後再試。 |
 
@@ -163,8 +167,8 @@ API 回應分為兩種情況：
 
 ## 9. 限制與注意事項
 
-- **PDF 目前一律擋**：初版僅支援影像（JPG / PNG / TIFF / BMP 等）；上傳 PDF 會被擋。PDF 逐頁辨識為未來功能。
-- **開發者 API 每次一張**：每個請求只辨識 **1 張**影像；`id_card`（身分證）可 **2 張**（正反面）。超過即回 **422**，多張請**分次請求**（見 [§10](#10-快速開始curl) 的迴圈寫法）。
+- **PDF 目前只有 `official_doc`（公文）支援**：其他類型僅支援影像（JPG / PNG / TIFF / BMP 等），上傳 PDF 回 **422**。
+- **開發者 API 每次一張**：每個請求只辨識 **1 張**影像；`id_card`（身分證）可 **2 張**（正反面）；`official_doc`（公文）可一次上傳**最多 10 張影像或 1 個 PDF**（見 [§5](#5-端點辨識文件)）。超過即回 **422**，多張請**分次請求**（見 [§10](#10-快速開始curl) 的迴圈寫法）。
 - **請上傳清晰、完整的文件影像**：非文件或模糊的影像可能辨識失敗（回 `FAILED`，**不扣除次數**）。
 - **辨識逾時**：單次辨識可能需數秒到數十秒（複雜類型如診斷證明書更久），請將 client 逾時設得足夠長（建議 ≥ 300 秒）。
 - **呼叫頻率**：本 API 無我方連線頻率限制；唯 AI 服務供應商繁忙 / 達配額時可能回 429（見 [§8.2](#82-失敗回應)），請依 `Retry-After` 重試。
@@ -198,6 +202,42 @@ curl -X POST https://aiocr.io/api/ocr/process \
   -F "document_type=id_card" \
   -F "files=@/path/to/id_front.jpg" \
   -F "files=@/path/to/id_back.jpg"
+```
+
+### 公文：多張影像（一次送出，依頁序）
+
+`official_doc` 可一次帶**最多 10 張**影像，請**依頁序**上傳，會**合併成一份**辨識：
+
+```bash
+curl -X POST https://aiocr.io/api/ocr/process \
+  -H "Authorization: Bearer flex_live_xxx" \
+  -F "document_type=official_doc" \
+  -F "files=@/path/to/page_1.jpg" \
+  -F "files=@/path/to/page_2.jpg" \
+  -F "files=@/path/to/page_3.jpg"
+```
+
+Windows PowerShell：
+
+```bash
+curl.exe -X POST https://aiocr.io/api/ocr/process -H "Authorization: Bearer flex_live_xxx" -F "document_type=official_doc" -F "files=@C:\path\to\page_1.jpg" -F "files=@C:\path\to\page_2.jpg" -F "files=@C:\path\to\page_3.jpg"
+```
+
+### 公文：PDF
+
+`official_doc` 可上傳 **1 個 PDF**（只辨識前 10 頁；超過時回應附 `notice`，見 [§8.1](#81-成功回應http-200)）：
+
+```bash
+curl -X POST https://aiocr.io/api/ocr/process \
+  -H "Authorization: Bearer flex_live_xxx" \
+  -F "document_type=official_doc" \
+  -F "files=@/path/to/official_doc.pdf"
+```
+
+Windows PowerShell：
+
+```bash
+curl.exe -X POST https://aiocr.io/api/ocr/process -H "Authorization: Bearer flex_live_xxx" -F "document_type=official_doc" -F "files=@C:\path\to\official_doc.pdf"
 ```
 
 ### 多張影像 → 分多次請求（每次一張）
